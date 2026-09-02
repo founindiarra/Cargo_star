@@ -685,6 +685,34 @@ export function carrierTrackingUrl(carrier: ApiCarrier, conteneur: string): stri
   return carrier.tracking_url.replace('{conteneur}', encodeURIComponent(conteneur.trim()));
 }
 
+/** Données SafeCube normalisées, avec champs optionnels pour rester compatible avec l'ancien serveur. */
+export interface ApiMaritimeEvent {
+  status: string | null;
+  description: string | null;
+  location: string | null;
+  occurred_at: string | null;
+}
+
+export interface ApiMaritimeTracking {
+  provider: string | null;
+  status: string | null;
+  eta: string | null;
+  predictive_eta: string | null;
+  destination: { name: string | null; country: string | null } | null;
+  position: {
+    lat: number | null;
+    lon: number | null;
+    location: string | null;
+    updated_at: string | null;
+    freshness: string | null;
+  } | null;
+  vessel: { name: string | null; imo: string | null; mmsi: string | null } | null;
+  events: ApiMaritimeEvent[];
+  availability: string | null;
+  message: string | null;
+  cached: boolean;
+}
+
 /** Volet maritime d'un colis. */
 export interface ApiShipping {
   carrier: string | null;
@@ -708,9 +736,11 @@ export interface ApiTracking {
   eta_source: string | null;
   arrivee_reelle: string | null;
   tracking_url: string | null;
-  /** Position du navire — nulle tant qu'aucune API armateur n'est souscrite */
+  /** Champs historiques, conservés pendant la transition. */
   position: { lat: number; lon: number; navire?: string; maj?: string } | null;
   position_indisponible: string | null;
+  /** Objet maritime normalisé enrichi par SafeCube. */
+  maritime: ApiMaritimeTracking | null;
 }
 
 /**
@@ -812,14 +842,90 @@ export const parcelsApi = {
     return shared<Record<string, unknown>>('colis/declaration', { method: 'POST', body: input });
   },
 
-  /** Les colis du client connecté, du plus récent au plus ancien. */
+  /**
+   * Les colis du client connecté, du plus récent au plus ancien.
+   *
+   * Le serveur rapproche sur quatre clés — compte, déclaration, numéro de
+   * téléphone, adresse électronique — de sorte qu'une inscription du jour
+   * révèle les colis enregistrés au comptoir le mois dernier. L'application
+   * n'a donc rien à rattacher : elle demande, et elle reçoit.
+   */
   mine() {
     return shared<Record<string, unknown>[]>('colis/mes');
   },
 
-  /** Suivi maritime d'un colis : armateur, conteneur, dates, lien de suivi. */
-  tracking(id: string) {
-    return shared<ApiTracking>(`colis/${id}/suivi`);
+  /**
+   * Le destinataire complète le descriptif de SON colis.
+   *
+   * L'agent de Foshan enregistre un carton, un nom, un numéro : il ne sait
+   * pas ce qu'il y a dedans et n'a pas à le deviner. Le client, lui, le
+   * sait — c'est lui qui a commandé.
+   *
+   * Ce qui part d'ici ne touche que la marchandise. Le poids, le volume, le
+   * statut, le conteneur et le tarif se constatent à l'entrepôt : le
+   * serveur les refuserait, et il a raison de le faire.
+   */
+  updateDetails(
+    id: string,
+    input: {
+      produit?: string;
+      description?: string;
+      quantite?: number;
+      prix?: number;
+      /** Adresses des photos déjà téléversées — elles s'ajoutent, jamais ne remplacent */
+      photos?: string[];
+    },
+  ) {
+    return shared<Record<string, unknown>>(`colis/${id}/details`, { method: 'PATCH', body: input });
+  },
+
+  /** Suivi maritime d'un colis, enrichi par SafeCube quand disponible. */
+  async tracking(id: string) {
+    const data = await shared<ApiTracking & Record<string, unknown>>(`colis/${id}/suivi`);
+    const candidate = data.maritime ?? data.suivi_maritime ?? data.maritime_tracking;
+    const raw = (candidate && typeof candidate === 'object' ? candidate : {}) as Record<string, any>;
+    const rawPosition = (raw.position ?? data.position ?? null) as Record<string, any> | null;
+    const rawVessel = (raw.vessel ?? raw.navire ?? data.vessel ?? null) as Record<string, any> | string | null;
+    const destination = raw.destination ?? data.destination;
+    const events = Array.isArray(raw.events ?? raw.evenements) ? (raw.events ?? raw.evenements) : [];
+
+    return {
+      ...data,
+      maritime: {
+        provider: raw.provider ?? null,
+        status: raw.status ?? raw.statut ?? data.statut ?? null,
+        eta: raw.eta ?? data.eta ?? null,
+        predictive_eta: raw.predictive_eta ?? raw.predictiveEta ?? data.predictive_eta ?? null,
+        destination: destination
+          ? typeof destination === 'string'
+            ? { name: destination, country: null }
+            : { name: destination.name ?? destination.nom ?? destination.location ?? null, country: destination.country ?? destination.pays ?? null }
+          : null,
+        position: rawPosition
+          ? {
+              lat: Number.isFinite(Number(rawPosition.lat ?? rawPosition.latitude)) ? Number(rawPosition.lat ?? rawPosition.latitude) : null,
+              lon: Number.isFinite(Number(rawPosition.lon ?? rawPosition.lng ?? rawPosition.longitude)) ? Number(rawPosition.lon ?? rawPosition.lng ?? rawPosition.longitude) : null,
+              location: rawPosition.location ?? rawPosition.lieu ?? null,
+              updated_at: rawPosition.updated_at ?? rawPosition.maj ?? rawPosition.timestamp ?? null,
+              freshness: rawPosition.freshness ?? rawPosition.fraicheur ?? null,
+            }
+          : null,
+        vessel: rawVessel
+          ? typeof rawVessel === 'string'
+            ? { name: rawVessel, imo: null, mmsi: null }
+            : { name: rawVessel.name ?? rawVessel.nom ?? null, imo: rawVessel.imo ? String(rawVessel.imo) : null, mmsi: rawVessel.mmsi ? String(rawVessel.mmsi) : null }
+          : null,
+        events: events.map((event: Record<string, any>) => ({
+          status: event.status ?? event.statut ?? null,
+          description: event.description ?? event.label ?? event.libelle ?? null,
+          location: event.location ?? event.lieu ?? null,
+          occurred_at: event.occurred_at ?? event.date ?? event.timestamp ?? null,
+        })),
+        availability: raw.availability ?? raw.state ?? raw.etat ?? null,
+        message: raw.message ?? data.position_indisponible ?? null,
+        cached: Boolean(raw.cached ?? raw.cache ?? false),
+      },
+    } as ApiTracking;
   },
 
   /** La liste des armateurs actifs, pour les menus des deux côtés. */
@@ -872,6 +978,154 @@ export const parcelsApi = {
     query.set('per_page', String(params.perPage ?? 100));
 
     return shared<Record<string, unknown>[]>(`colis&${query.toString()}`);
+  },
+};
+
+/* ------------------------------------------------------------------ */
+/*  Réclamations                                                       */
+/* ------------------------------------------------------------------ */
+
+/** Les motifs, tels que le serveur les accepte. */
+export const CLAIM_SUBJECTS = ['damaged', 'missing', 'delay', 'billing', 'wrong', 'other'] as const;
+export type ClaimSubject = (typeof CLAIM_SUBJECTS)[number];
+
+export type ClaimStatus = 'open' | 'in_progress' | 'resolved' | 'rejected' | 'withdrawn';
+
+/**
+ * Une réclamation, vue par celui qui l'a déposée.
+ *
+ * Le bloc `client` que reçoit le Dashboard n'est pas ici : le client
+ * connaît son propre nom, et le lui renvoyer n'ajoute rien.
+ */
+export interface ApiClaim {
+  id: string;
+  reference: string;
+  subject: ClaimSubject;
+  message: string;
+  photos: string[];
+  status: ClaimStatus;
+  parcelId: string | null;
+  parcelReference: string | null;
+  response: string | null;
+  respondedBy: string | null;
+  respondedAt: string | null;
+  closedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export const claimsApi = {
+  /**
+   * Déposer une réclamation.
+   *
+   * `colis` est facultatif, et c'est voulu : un client qui n'a pas sa
+   * référence sous les yeux doit pouvoir réclamer quand même. Une référence
+   * inconnue n'est pas refusée non plus — elle est conservée telle qu'il
+   * l'a tapée, et l'agence verra que le colis n'a pas été retrouvé.
+   */
+  create(input: { sujet: ClaimSubject; message: string; colis?: string; photos?: string[] }) {
+    return shared<ApiClaim>('reclamations', { method: 'POST', body: input });
+  },
+
+  /** Ses propres réclamations, avec les réponses de l'agence. */
+  mine() {
+    return shared<ApiClaim[]>('reclamations/mes');
+  },
+
+  /**
+   * Retirer une réclamation déposée par erreur.
+   *
+   * Le serveur ne l'accepte que tant que personne ne s'en est saisi : une
+   * fois qu'un agent y travaille, elle appartient à la conversation.
+   */
+  withdraw(id: string) {
+    return shared<ApiClaim>(`reclamations/${id}/retrait`, { method: 'POST' });
+  },
+};
+
+/* ------------------------------------------------------------------ */
+/*  Barème                                                             */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Le barème vient du serveur, jamais du téléphone.
+ *
+ * Un tarif au mètre cube saisi au siège doit s'appliquer au colis
+ * enregistré à Foshan et au montant affiché sur le téléphone du client. En
+ * garder une copie en dur dans l'application donnerait autant de barèmes
+ * que de versions installées, et un client verrait un prix que l'agence ne
+ * pratique plus.
+ */
+export interface ApiTariffs {
+  seaPerCbm: number;
+  groupagePerCbm: number;
+  airPerKg: number;
+  handlingFee: number;
+  globalDiscountPercent: number;
+  currency: string;
+  revision: number;
+  updatedAt: string | null;
+  updatedBy: string | null;
+}
+
+export const tariffsApi = {
+  current() {
+    return shared<ApiTariffs>('tarifs');
+  },
+};
+
+/* ------------------------------------------------------------------ */
+/*  Consultation sans compte                                           */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Un colis vu par quelqu'un qui n'a pas de compte.
+ *
+ * Ce n'est pas un `Parcel` amputé : c'est un autre objet, et le type le dit.
+ * Le serveur ne renvoie ici ni montant, ni photo, ni expéditeur, ni solde —
+ * le numéro de téléphone n'est pas un mot de passe, et ce qui passe cette
+ * porte doit rester sans conséquence pour qui le lirait par-dessus l'épaule.
+ *
+ * Les décrire comme un `Parcel` optionnel partout aurait été le plus court
+ * chemin vers un écran qui affiche « 0 F » là où le serveur n'a rien dit.
+ */
+export interface GuestParcel {
+  reference: string;
+  trackingCode: string;
+  productName: string;
+  quantity: number;
+  status: string;
+  /** Libellé déjà traduit côté serveur, en français */
+  statusLabel: string;
+  mode: string;
+  destinationCity: string | null;
+  /** Volontairement abrégé : « Kouassi J. » */
+  recipientName: string;
+  carrierName: string | null;
+  containerNumber: string | null;
+  trackingUrl: string | null;
+  etd: string | null;
+  eta: string | null;
+  arrivedAt: string | null;
+  collectedAt: string | null;
+  createdAt: string;
+}
+
+export const guestApi = {
+  /**
+   * Les colis rattachés à un numéro de téléphone, sans connexion.
+   *
+   * `POST` et non `GET` : le numéro est une donnée personnelle, et un `GET`
+   * le déposerait dans les journaux du serveur et l'historique du
+   * navigateur. Le serveur limite le débit ; un appel refusé remonte en
+   * `ApiError` avec le code `trop_de_recherches`, que l'écran distingue
+   * d'une panne réseau.
+   */
+  lookup(telephone: string) {
+    return shared<GuestParcel[]>('colis/recherche', {
+      method: 'POST',
+      body: { telephone },
+    });
   },
 };
 

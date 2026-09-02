@@ -57,18 +57,21 @@ export function SectionTitle({
   action,
   onAction,
   icon,
+  glyph,
 }: {
   title: string;
   action?: string;
   onAction?: () => void;
   icon?: React.ComponentProps<typeof Ionicons>['name'];
+  glyph?: React.ReactNode;
 }) {
   const c = useTheme();
   return (
     <View style={styles.sectionRow}>
       <View style={styles.sectionLeft}>
         <View style={[styles.sectionBar, { backgroundColor: c.accent }]} />
-        {icon ? (
+        {glyph ? <View style={{ marginRight: Spacing.xs }}>{glyph}</View> : null}
+        {!glyph && icon ? (
           <Ionicons name={icon} size={16} color={c.primary} style={{ marginRight: Spacing.xs }} />
         ) : null}
         <Text style={[styles.sectionTitle, { color: c.text }]}>{title}</Text>

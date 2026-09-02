@@ -7,7 +7,6 @@ import { Button, Card, SectionTitle } from '@/components/cargo/ui';
 import { FontSize, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { useI18n } from '@/i18n';
-import { formatDate } from '@/lib/format';
 import type { ApiShipping } from '@/lib/api';
 
 /**
@@ -30,7 +29,7 @@ export function ShippingCard({
 }) {
   const c = useTheme();
   const router = useRouter();
-  const { t, lang } = useI18n();
+  const { t } = useI18n();
 
   const conteneur = shipping?.containerNumber ?? null;
 

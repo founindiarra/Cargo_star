@@ -32,8 +32,47 @@ export function formatNumber(value: number, lang: Language = 'fr', decimals = 0)
   });
 }
 
-export function formatCurrency(value: number, lang: Language = 'fr'): string {
-  return `$${value.toLocaleString(LOCALES[lang], { maximumFractionDigits: 0 })}`;
+/**
+ * Monnaie par défaut de la ligne.
+ *
+ * La ligne dessert la Côte d'Ivoire : les montants sont en francs CFA, et
+ * ils l'étaient déjà côté serveur et côté Dashboard Web. Seule
+ * l'application mobile continuait d'écrire un « $ » en dur — ce qui donnait
+ * un colis facturé 250 000 F CFA affiché « $250,000 » sur le téléphone du
+ * client.
+ */
+export const DEFAULT_CURRENCY = 'XOF';
+
+/**
+ * Un montant, dans la monnaie où il a été calculé.
+ *
+ * La monnaie est un ARGUMENT et non une constante : c'est le barème du
+ * serveur qui décide, et chaque tarification porte la sienne. Le jour où la
+ * ligne ouvre une seconde destination avec une autre monnaie, rien ici n'a
+ * à changer.
+ *
+ * `Intl` place le symbole et les séparateurs selon la langue : « 250 000 F CFA »
+ * en français, « XOF 250,000 » en anglais. C'est ce que fait déjà le
+ * Dashboard, et les deux doivent se lire pareil.
+ */
+export function formatCurrency(
+  value: number,
+  lang: Language = 'fr',
+  currency: string = DEFAULT_CURRENCY,
+): string {
+  const code = currency && currency.trim() !== '' ? currency : DEFAULT_CURRENCY;
+
+  try {
+    return value.toLocaleString(LOCALES[lang], {
+      style: 'currency',
+      currency: code,
+      maximumFractionDigits: 0,
+    });
+  } catch {
+    // Un code monnaie inconnu ferait lever `Intl`. Plutôt que de casser
+    // l'écran, on affiche le nombre suivi du code tel quel.
+    return `${formatNumber(value, lang, 0)} ${code}`;
+  }
 }
 
 export function formatCbm(value: number, lang: Language = 'fr'): string {

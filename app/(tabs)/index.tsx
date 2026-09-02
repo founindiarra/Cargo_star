@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import React, { useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { StarLogo } from '@/components/cargo/brand';
 import { NavyHeader } from '@/components/cargo/header';
@@ -28,6 +28,9 @@ export default function HomeScreen() {
     recentSearches,
     clearRecentSearches,
     myParcels,
+    parcelsLoading,
+    parcelsFailed,
+    refresh,
   } = useApp();
 
   const [query, setQuery] = useState('');
@@ -67,7 +70,15 @@ export default function HomeScreen() {
         <Text style={styles.hint}>{t('searchHint')}</Text>
       </NavyHeader>
 
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        contentContainerStyle={styles.content}
+        showsVerticalScrollIndicator={false}
+        refreshControl={
+          /* Le geste attendu de toute liste : tirer vers le bas pour relire
+             le serveur. C'est aussi la sortie de secours quand le chargement
+             a échoué. */
+          <RefreshControl refreshing={parcelsLoading} onRefresh={refresh} tintColor={c.primary} />
+        }>
         <View style={styles.statsRow}>
           <StatTile
             icon="boat-outline"
@@ -161,7 +172,11 @@ export default function HomeScreen() {
                 />
               ))
           ) : (
-            <EmptyState icon="cube-outline" title={t('emptyParcels')} subtitle={t('emptyParcelsSub')} />
+            <EmptyState
+              icon={parcelsFailed ? 'cloud-offline-outline' : 'cube-outline'}
+              title={parcelsFailed ? t('parcelsFailed') : t('emptyParcels')}
+              subtitle={parcelsFailed ? t('parcelsFailedHint') : t('emptyParcelsSub')}
+            />
           )}
         </View>
 

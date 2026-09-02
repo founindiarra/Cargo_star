@@ -125,7 +125,7 @@ export default function AgentSettingsScreen() {
             <View style={styles.grid}>
               <Field
                 label={t('tariffRevisionLabel', { n: tariffs.revision })}
-                value={formatDateTime(tariffs.updatedAt, lang)}
+                value={tariffs.updatedAt ? formatDateTime(tariffs.updatedAt, lang) : '—'}
                 icon="git-commit-outline"
               />
               <Field label={t('recordedBy')} value={tariffs.updatedBy ?? '—'} icon="person-outline" />

@@ -143,6 +143,11 @@ export default function VesselTrackingScreen() {
   })();
 
   const nomRetenu = armateurRetenu?.nom ?? suivi?.armateur?.nom ?? '';
+  const maritime = suivi?.maritime;
+  const maritimePosition = maritime?.position;
+  const vessel = maritime?.vessel;
+  const destination = maritime?.destination;
+  const predictiveEta = maritime?.predictive_eta;
 
   /*
    * L'explication du serveur nomme l'armateur ENREGISTRÉ sur le colis. Dès
@@ -235,6 +240,9 @@ export default function VesselTrackingScreen() {
                     {suivi.eta ? formatDate(suivi.eta, lang) : '—'}
                   </Text>
                   <Text style={[styles.dateNote, { color: c.textMuted }]}>{t('shipEtaSource')}</Text>
+                  {predictiveEta ? (
+                    <Text style={[styles.predictive, { color: c.primary }]}>Prédictive : {formatDate(predictiveEta, lang)}</Text>
+                  ) : null}
                 </View>
 
                 <View style={[styles.separator, { backgroundColor: c.border }]} />
@@ -375,26 +383,64 @@ export default function VesselTrackingScreen() {
 
             <SectionTitle title={t('shipTrackVessel')} icon="navigate-outline" />
             <Card>
-              {/*
-                Pas de carte tant qu'aucune API armateur n'est souscrite :
-                l'API le dit elle-même dans `position_indisponible`, et on
-                le relaie tel quel plutôt que d'afficher un point inventé.
-              */}
-              {suivi.position ? (
-                <Text style={[styles.stateText, { color: c.text }]}>
-                  {suivi.position.lat}, {suivi.position.lon}
-                </Text>
-              ) : (
-                <Text style={[styles.stateText, { color: c.textMuted }]}>
-                  {indisponible}
-                </Text>
-              )}
+              <View style={styles.infoGrid}>
+                <Field label="Statut maritime" value={maritime?.status ?? suivi.statut ?? '—'} icon="pulse-outline" />
+                <Field
+                  label="Destination / lieu"
+                  value={[destination?.name, destination?.country].filter(Boolean).join(', ') || maritimePosition?.location || '—'}
+                  icon="location-outline"
+                />
+                <Field
+                  label="Position"
+                  value={
+                    maritimePosition?.lat !== null && maritimePosition?.lat !== undefined &&
+                    maritimePosition?.lon !== null && maritimePosition?.lon !== undefined
+                      ? `${maritimePosition.lat}, ${maritimePosition.lon}`
+                      : suivi.position
+                        ? `${suivi.position.lat}, ${suivi.position.lon}`
+                        : '—'
+                  }
+                  icon="navigate-outline"
+                />
+                <Field
+                  label="Fraîcheur position"
+                  value={maritimePosition?.freshness ?? (maritimePosition?.updated_at ? formatDate(maritimePosition.updated_at, lang) : suivi.position?.maj ?? '—')}
+                  icon="time-outline"
+                />
+                <Field label="Navire" value={vessel?.name ?? suivi.position?.navire ?? '—'} icon="boat-outline" />
+                <Field label="IMO / MMSI" value={[vessel?.imo && `IMO ${vessel.imo}`, vessel?.mmsi && `MMSI ${vessel.mmsi}`].filter(Boolean).join(' · ') || '—'} icon="finger-print-outline" />
+              </View>
+
+              {!maritimePosition && !suivi.position && (maritime?.message || indisponible) ? (
+                <Text style={[styles.stateText, { color: c.textMuted }]}>{maritime?.message || indisponible}</Text>
+              ) : null}
+
+              {maritime?.cached ? (
+                <Text style={[styles.cacheNote, { color: c.textMuted }]}>Données SafeCube issues du cache.</Text>
+              ) : null}
+
+              {maritime?.events?.length ? (
+                <View style={[styles.events, { borderTopColor: c.border }]}>
+                  <Text style={[styles.label, { color: c.textMuted }]}>Événements maritimes</Text>
+                  {maritime.events.map((event, index) => (
+                    <View key={`${event.occurred_at ?? 'event'}-${index}`} style={styles.eventRow}>
+                      <View style={[styles.eventDot, { backgroundColor: c.primary }]} />
+                      <View style={{ flex: 1 }}>
+                        <Text style={[styles.eventTitle, { color: c.text }]}>{event.description ?? event.status ?? 'Événement'}</Text>
+                        <Text style={[styles.eventMeta, { color: c.textMuted }]}>
+                          {[event.location, event.occurred_at ? formatDate(event.occurred_at, lang) : null].filter(Boolean).join(' · ')}
+                        </Text>
+                      </View>
+                    </View>
+                  ))}
+                </View>
+              ) : null}
 
               {adresseSuivi ? (
                 <Button
-                  label={t('shipOpenCarrier').replace('{carrier}', nomRetenu)}
+                  label={`Lien officiel ${nomRetenu || 'armateur'}`}
                   icon="open-outline"
-                  variant="primary"
+                  variant="ghost"
                   onPress={ouvrirSuiviArmateur}
                   style={{ marginTop: Spacing.lg }}
                 />
@@ -476,6 +522,14 @@ const styles = StyleSheet.create({
   },
   dateValue: { fontSize: FontSize.base, fontWeight: '800' },
   dateNote: { fontSize: FontSize.xs, marginTop: 2, lineHeight: 15 },
+  predictive: { fontSize: FontSize.xs, fontWeight: '700', marginTop: Spacing.xs },
+  infoGrid: { gap: Spacing.md },
+  cacheNote: { fontSize: FontSize.xs, marginTop: Spacing.md, fontStyle: 'italic' },
+  events: { borderTopWidth: StyleSheet.hairlineWidth, marginTop: Spacing.lg, paddingTop: Spacing.md },
+  eventRow: { flexDirection: 'row', alignItems: 'flex-start', marginTop: Spacing.md },
+  eventDot: { width: 8, height: 8, borderRadius: 4, marginTop: 5, marginRight: Spacing.sm },
+  eventTitle: { fontSize: FontSize.sm, fontWeight: '700' },
+  eventMeta: { fontSize: FontSize.xs, lineHeight: 16, marginTop: 2 },
   ecart: {
     fontSize: FontSize.sm,
     fontWeight: '700',

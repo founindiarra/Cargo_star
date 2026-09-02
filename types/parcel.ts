@@ -164,11 +164,21 @@ export interface Tariffs {
   handlingFee: number;
   /** Remise globale appliquée à toutes les nouvelles tarifications (%) */
   globalDiscountPercent: number;
-  currency: 'USD';
+  /**
+   * La monnaie du barème, telle que le serveur la donne.
+   *
+   * Elle était figée à `'USD'` — un type littéral, donc impossible à
+   * changer sans que le compilateur ne refuse. La ligne dessert désormais
+   * la Côte d'Ivoire en francs CFA, et c'est le serveur qui décide : la
+   * figer ici obligeait l'application à afficher des dollars quel que soit
+   * le barème réellement appliqué.
+   */
+  currency: string;
   /** Incrémenté à chaque modification, tracé dans chaque tarification */
   revision: number;
-  updatedAt: string;
-  updatedBy?: string;
+  /** Nul tant que le barème n'a pas encore été chargé */
+  updatedAt: string | null;
+  updatedBy?: string | null;
 }
 
 /**
@@ -197,7 +207,8 @@ export interface Pricing {
   manualBy?: string;
   /** Montant réellement dû : manualTotal ?? computedTotal */
   total: number;
-  currency: 'USD';
+  /** Monnaie du montant — celle du barème au moment du calcul */
+  currency: string;
   tariffRevision: number;
   computedAt: string;
   computedBy?: string;

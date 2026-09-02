@@ -289,6 +289,18 @@ export default function RegisterScreen() {
             </View>
           ) : null}
 
+          {/*
+            * Ce que l'inscription fait de plus, et qui ne se devine pas :
+            * les colis déjà enregistrés au comptoir sous ce numéro ou cette
+            * adresse apparaissent seuls. Le dire ici évite l'appel à
+            * l'agence — « j'ai créé mon compte, où sont mes colis ? » — et
+            * donne une raison de renseigner le numéro avec soin.
+            */}
+          <View style={[styles.linkNotice, { backgroundColor: c.primarySoft }]}>
+            <Ionicons name="link-outline" size={15} color={c.primary} />
+            <Text style={[styles.linkNoticeText, { color: c.primary }]}>{t('registerLinkNotice')}</Text>
+          </View>
+
           <Button
             label={t('createAccount')}
             onPress={submit}
@@ -324,6 +336,14 @@ const styles = StyleSheet.create({
   link: { fontSize: FontSize.sm, fontWeight: '700' },
 
   hint: { fontSize: FontSize.xs, marginTop: -Spacing.sm, marginBottom: Spacing.lg },
+  linkNotice: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    padding: Spacing.md,
+    borderRadius: Radius.md,
+    marginTop: Spacing.sm,
+  },
+  linkNoticeText: { flex: 1, fontSize: FontSize.xs, lineHeight: 18, marginLeft: Spacing.sm, fontWeight: '600' },
   fieldError: { fontSize: FontSize.xs, fontWeight: '600', marginTop: -Spacing.sm, marginBottom: Spacing.md },
 
   errorBox: {

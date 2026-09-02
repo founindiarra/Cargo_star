@@ -127,7 +127,7 @@ export function ParcelCard({
           un tiret dit qu'on ne sait pas encore.
         */}
         <Text style={[styles.amount, { color: c.accent }]}>
-          {isUnpriced(parcel) ? '—' : formatCurrency(parcel.pricing.total, lang)}
+          {isUnpriced(parcel) ? '—' : formatCurrency(parcel.pricing.total, lang, parcel.pricing.currency)}
         </Text>
       </View>
     </Pressable>

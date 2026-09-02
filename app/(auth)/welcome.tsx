@@ -23,9 +23,19 @@ export default function WelcomeScreen() {
   const { t } = useI18n();
   const { continueAsGuest } = useApp();
 
+  /**
+   * Le mode invité mène désormais à la recherche par téléphone.
+   *
+   * Il ouvrait l'application sur un espace vide où il n'y avait rien à
+   * voir : un invité n'a pas de colis à lui tant qu'il n'a rien cherché.
+   * La session invité est ouverte quand même — c'est elle qui autorise la
+   * navigation hors de l'écran d'accueil — mais l'atterrissage est
+   * l'endroit où l'on entre son numéro, c'est-à-dire la seule chose qu'un
+   * invité soit venu faire.
+   */
   const goGuest = () => {
     continueAsGuest();
-    router.replace('/(tabs)');
+    router.push('/mes-colis');
   };
 
   return (
@@ -88,7 +98,7 @@ export default function WelcomeScreen() {
             label={t('guestMode')}
             variant="outline"
             size="lg"
-            icon="person-outline"
+            icon="search-outline"
             labelColor={Palette.white}
             onPress={goGuest}
             style={{ borderColor: 'rgba(255,255,255,0.45)' }}

@@ -29,7 +29,7 @@ import { useApp } from '@/store/app-store';
  * Assistance : composition d'un e-mail vers CARGO STAR, pré-rempli avec les
  * informations du colis concerné lorsque l'utilisateur en sélectionne un.
  */
-export default function SupportScreen() {
+export default function SupportScreen({ asTab = false }: { asTab?: boolean } = {}) {
   const c = useTheme();
   const { t, lang } = useI18n();
   const { myParcels, getParcel, session } = useApp();
@@ -95,7 +95,7 @@ export default function SupportScreen() {
 
   return (
     <View style={[styles.root, { backgroundColor: c.background }]}>
-      <NavyHeader title={t('supportTitle')} subtitle={t('brandTagline')} back />
+      <NavyHeader title={t('supportTitle')} subtitle={t('brandTagline')} back={!asTab} />
 
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
         <ScrollView

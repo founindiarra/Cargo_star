@@ -35,7 +35,10 @@ function unpriced(mode: Parcel['mode']): Pricing {
     discountAmount: 0,
     computedTotal: 0,
     total: 0,
-    currency: 'USD',
+    // Le franc CFA, comme le reste du système. Ce colis n'a de toute
+    // façon aucun montant : la monnaie ne sert qu'à ne pas laisser un
+    // champ vide traverser jusqu'aux écrans.
+    currency: 'XOF',
     // Aucune révision de barème ne s'applique : le colis n'a jamais été
     // tarifé. Zéro le dit mieux que la révision courante, qui laisserait
     // croire qu'un calcul a eu lieu.

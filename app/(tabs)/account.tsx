@@ -22,7 +22,8 @@ export default function AccountScreen() {
   const c = useTheme();
   const router = useRouter();
   const { t } = useI18n();
-  const { session, signOut, pushEnabled, setPushEnabled, myParcels, agent, staff } = useApp();
+  const { session, signOut, pushEnabled, setPushEnabled, myParcels, agent, staff, openClaimCount } =
+    useApp();
 
   const taps = useRef(0);
   const [hintVisible, setHintVisible] = useState(false);
@@ -142,6 +143,18 @@ export default function AccountScreen() {
             chevron
             onPress={() => router.push('/conteneurs')}
           />
+          {/*
+            Les réclamations vivent ici plutôt que dans un onglet : on n'y
+            va pas tous les jours, mais quand on y va, il faut la trouver
+            tout de suite. Le compteur montre ce qui attend une réponse.
+          */}
+          <Row
+            icon="chatbubble-ellipses-outline"
+            label={t('claimsTitle')}
+            badge={openClaimCount > 0 ? String(openClaimCount) : undefined}
+            chevron
+            onPress={() => router.push('/reclamations/index')}
+          />
           <Row
             icon="business-outline"
             label={t('agencies')}
@@ -222,6 +235,7 @@ function Row({
   icon,
   label,
   right,
+  badge,
   chevron = false,
   last = false,
   onPress,
@@ -229,6 +243,8 @@ function Row({
   icon: React.ComponentProps<typeof Ionicons>['name'];
   label: string;
   right?: React.ReactNode;
+  /** Compteur discret, à droite du libellé — ce qui attend une action */
+  badge?: string;
   chevron?: boolean;
   last?: boolean;
   onPress?: () => void;
@@ -244,6 +260,11 @@ function Row({
         <Ionicons name={icon} size={17} color={c.primary} />
       </View>
       <Text style={[styles.rowLabel, { color: c.text, flex: 1 }]}>{label}</Text>
+      {badge ? (
+        <View style={[styles.rowBadge, { backgroundColor: Palette.red }]}>
+          <Text style={styles.rowBadgeText}>{badge}</Text>
+        </View>
+      ) : null}
       {right}
       {chevron ? <Ionicons name="chevron-forward" size={16} color={c.textMuted} /> : null}
     </View>
@@ -258,6 +279,17 @@ function Row({
 }
 
 const styles = StyleSheet.create({
+  rowBadge: {
+    minWidth: 20,
+    height: 20,
+    paddingHorizontal: 6,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: Spacing.sm,
+  },
+  rowBadgeText: { color: '#FFFFFF', fontSize: 11, fontWeight: '800' },
+
   // Sélecteur de langue puis cloche, alignés à droite de l'en-tête.
   headerActions: { flexDirection: 'row', alignItems: 'center' },
   root: { flex: 1 },

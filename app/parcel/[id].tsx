@@ -296,6 +296,24 @@ export default function ParcelDetailScreen() {
             <SectionTitle title={t('productDescription')} icon="document-text-outline" />
             <Card style={{ marginBottom: Spacing.xl }}>
               <Text style={[styles.description, { color: c.text }]}>{parcel.description}</Text>
+
+              {/*
+                Compléter le descriptif — réservé au destinataire, et fermé
+                une fois le colis retiré. L'agent de Foshan a enregistré un
+                carton, un nom et un numéro : ce qu'il y a dedans, seul le
+                client le sait, et c'est ici qu'il le dit.
+              */}
+              {session.kind === 'client' && parcel.status !== 'collected' ? (
+                <Button
+                  label={t('completeAction')}
+                  variant="outline"
+                  icon="create-outline"
+                  onPress={() =>
+                    router.push({ pathname: '/parcel/completer', params: { id: parcel.id } })
+                  }
+                  style={{ marginTop: Spacing.lg }}
+                />
+              ) : null}
             </Card>
 
             <SectionTitle title={t('photos')} icon="images-outline" />

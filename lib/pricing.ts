@@ -51,7 +51,10 @@ export function computePricing(params: {
     discountReason: params.discountReason,
     computedTotal,
     total: computedTotal,
-    currency: 'USD',
+    // La monnaie du BARÈME, jamais une constante : la ligne dessert la
+    // Côte d'Ivoire en francs CFA, et un montant calculé au tarif du
+    // serveur doit porter la monnaie de ce serveur.
+    currency: tariffs.currency,
     tariffRevision: tariffs.revision,
     computedAt: params.now ?? new Date().toISOString(),
     computedBy: params.computedBy,

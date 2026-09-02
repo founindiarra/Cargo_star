@@ -1,17 +1,19 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 
-import { AGENTS, DEFAULT_TARIFFS } from '@/data/agents';
+import { AGENTS } from '@/data/agents';
 import { CUSTOMERS, type Customer, findCustomer } from '@/data/customers';
-import { INITIAL_NOTIFICATIONS, INITIAL_RECENT_SEARCHES, PARCELS } from '@/data/parcels';
-import { SHIPMENTS, searchShipments } from '@/data/shipments';
 import {
   ApiError,
   authApi,
+  claimsApi,
   clearTokens,
   hasSession,
   parcelsApi,
   restoreTokens,
+  tariffsApi,
+  type ApiClaim,
   type ApiUser,
+  type ClaimSubject,
 } from '@/lib/api';
 import { parcelFromApi } from '@/lib/parcel-adapter';
 import { applyDiscount, computePricing, overrideTotal } from '@/lib/pricing';
@@ -342,6 +344,37 @@ type AppState = {
   setParcelManualTotal: (parcelId: string, total: number, reason: string) => boolean;
   addParcelPhotos: (parcelId: string, uris: string[]) => void;
 
+  /* — Ce que le client fait lui-même — */
+  /** Vrai pendant le chargement des colis depuis le serveur */
+  parcelsLoading: boolean;
+  /** Vrai quand le serveur n'a pas répondu : une liste vide n'a pas la même cause */
+  parcelsFailed: boolean;
+  /** Relit colis et réclamations — le geste « tirer pour rafraîchir » */
+  refresh: () => Promise<void>;
+  declareParcel: (input: {
+    produit: string;
+    quantite: number;
+    prix: number;
+    photos: string[];
+  }) => Promise<{ ok: true; parcel: Parcel } | { ok: false; message: string }>;
+  updateParcelDetails: (
+    parcelId: string,
+    input: { produit?: string; description?: string; quantite?: number; prix?: number; photos?: string[] },
+  ) => Promise<{ ok: true; parcel: Parcel } | { ok: false; message: string }>;
+
+  /* — Réclamations — */
+  claims: ApiClaim[];
+  claimsLoading: boolean;
+  /** Celles qui attendent encore une réponse de l'agence */
+  openClaimCount: number;
+  createClaim: (input: {
+    sujet: ClaimSubject;
+    message: string;
+    colis?: string;
+    photos?: string[];
+  }) => Promise<{ ok: true; claim: ApiClaim } | { ok: false; message: string }>;
+  withdrawClaim: (id: string) => Promise<{ ok: true } | { ok: false; message: string }>;
+
   /* — Tarifs — */
   tariffs: Tariffs;
   updateTariffs: (next: Partial<Omit<Tariffs, 'revision' | 'updatedAt' | 'updatedBy'>>) => boolean;
@@ -359,18 +392,84 @@ const AppContext = createContext<AppState | null>(null);
 let seq = 1000;
 const nextId = (prefix: string) => `${prefix}-${(seq += 1)}`;
 
+/**
+ * Le barème avant que le serveur n'ait répondu.
+ *
+ * Tout à zéro, et c'est le point : `DEFAULT_TARIFFS` portait des tarifs
+ * d'exemple en dollars, qui s'affichaient pendant la seconde de chargement
+ * puis pour toujours si le serveur était injoignable. Un client voyait un
+ * prix que l'agence ne pratique pas. Zéro se lit comme « pas encore
+ * connu » — et les écrans affichent déjà un tiret plutôt qu'un montant
+ * quand la mesure vaut zéro.
+ */
+const TARIFS_EN_ATTENTE: Tariffs = {
+  seaPerCbm: 0,
+  groupagePerCbm: 0,
+  airPerKg: 0,
+  handlingFee: 0,
+  globalDiscountPercent: 0,
+  currency: 'XOF',
+  revision: 0,
+  updatedAt: null,
+  updatedBy: null,
+};
+
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [session, setSession] = useState<Session>({ kind: 'none' });
   const [authReady, setAuthReady] = useState(false);
   const [languageChosen, setLanguageChosen] = useState(false);
-  const [parcels, setParcels] = useState<Parcel[]>(PARCELS);
-  const [shipments] = useState<Shipment[]>(SHIPMENTS);
+  /*
+   * Tout part de vide, et se remplit depuis le serveur.
+   *
+   * Ces états portaient des jeux d'exemple — quinze colis inventés, des
+   * notifications d'un mois de mars imaginaire, un barème en dollars. Ils
+   * ont rendu service tant que le serveur n'existait pas ; ils sont devenus
+   * un piège dès qu'il a existé, parce qu'un écran plein ne se distingue
+   * pas d'un écran chargé. Un client voyait des colis qui n'étaient pas les
+   * siens et n'avait aucun moyen de s'en douter.
+   *
+   * Le vide, lui, se voit : les écrans affichent leur état vide, et
+   * `parcelsFailed` dit si c'est parce qu'il n'y a rien ou parce que le
+   * serveur n'a pas répondu. Ce sont deux situations différentes, et le
+   * client a le droit de savoir laquelle.
+   */
+  const [parcels, setParcels] = useState<Parcel[]>([]);
+  const [parcelsLoading, setParcelsLoading] = useState(false);
+  const [parcelsFailed, setParcelsFailed] = useState(false);
+
+  /*
+   * Les expéditions ne sont plus servies à l'espace client.
+   *
+   * Le client n'a pas besoin d'un objet « conteneur » : il a besoin de
+   * savoir où en est SON colis, et le colis porte déjà son armateur, son
+   * numéro de conteneur, ses dates et le lien de suivi. L'écran
+   * « Mes conteneurs » regroupe d'ailleurs ses propres colis par conteneur,
+   * à partir des vraies données — il ne lit pas cette liste.
+   *
+   * Elle reste dans le contexte parce que la recherche l'interroge ; vide,
+   * elle ne ramène rien, et la page de résultats n'affiche que des colis.
+   */
+  const [shipments] = useState<Shipment[]>([]);
+
   const [customers, setCustomers] = useState<Customer[]>(CUSTOMERS);
-  const [recentSearches, setRecentSearches] = useState<RecentSearch[]>(INITIAL_RECENT_SEARCHES);
-  const [notifications, setNotifications] = useState<AppNotification[]>(INITIAL_NOTIFICATIONS);
+  const [recentSearches, setRecentSearches] = useState<RecentSearch[]>([]);
+
+  /*
+   * Les alertes lues, par identifiant.
+   *
+   * Les notifications elles-mêmes ne sont plus une liste à part : elles se
+   * déduisent des étapes réellement enregistrées sur les colis du client
+   * (voir plus bas). Il n'y a donc rien à stocker sinon ce que la personne
+   * a déjà lu — et c'est le seul état que le serveur ne connaît pas.
+   */
+  const [readNotifications, setReadNotifications] = useState<string[]>([]);
   const [pushEnabled, setPushEnabled] = useState(true);
-  const [tariffs, setTariffs] = useState<Tariffs>(DEFAULT_TARIFFS);
+  const [tariffs, setTariffs] = useState<Tariffs>(TARIFS_EN_ATTENTE);
   const [trackedReferences, setTrackedReferences] = useState<string[]>([]);
+
+  /* Réclamations du client connecté. */
+  const [claims, setClaims] = useState<ApiClaim[]>([]);
+  const [claimsLoading, setClaimsLoading] = useState(false);
 
   /**
    * Le compte agent découle de la session, elle-même issue de l'API :
@@ -548,38 +647,118 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
    * ce qu'il lisait : l'objet ici est de faire apparaître une catégorie
    * nouvelle, pas de rebrancher ce qui fonctionne.
    */
+  /**
+   * Le chargement des colis, selon qui regarde.
+   *
+   *   CLIENT   `colis/mes` — le serveur rapproche sur quatre clés (compte,
+   *            déclaration, numéro de téléphone, adresse électronique), de
+   *            sorte qu'une inscription du jour révèle les colis
+   *            enregistrés au comptoir le mois dernier. L'application n'a
+   *            rien à rattacher : elle demande.
+   *
+   *   AGENT    `colis` — tout ce que son périmètre l'autorise à voir. Le
+   *            cloisonnement par agence se fait ensuite, dans
+   *            `visibleParcels`, sur les vraies lignes.
+   *
+   *   INVITÉ   rien. Un invité n'a pas de colis à lui : il passe par la
+   *            recherche par téléphone, qui a son propre écran.
+   *
+   * L'échec est un état, pas un silence. L'ancienne version avalait
+   * l'erreur pour « garder ce qu'elle avait » — mais ce qu'elle avait,
+   * c'étaient des colis d'exemple, et l'utilisateur ne pouvait pas
+   * distinguer une liste chargée d'une liste inventée. Maintenant qu'il n'y
+   * a plus rien à garder, un échec doit se dire.
+   */
+  const chargerColis = useCallback(async () => {
+    if (session.kind !== 'client' && session.kind !== 'staff') {
+      setParcels([]);
+      return;
+    }
+
+    setParcelsLoading(true);
+    setParcelsFailed(false);
+
+    try {
+      const liste =
+        session.kind === 'client'
+          ? await parcelsApi.mine()
+          : await parcelsApi.list({ perPage: 200 });
+
+      // `parcelFromApi` pose une tarification neutre : un colis annoncé
+      // n'est pas encore mesuré, et un `pricing` nul traversant jusqu'aux
+      // listes ferait tomber l'écran au lieu d'afficher un tiret.
+      setParcels(liste.map(parcelFromApi));
+    } catch {
+      setParcelsFailed(true);
+      setParcels([]);
+    } finally {
+      setParcelsLoading(false);
+    }
+  }, [session]);
+
   useEffect(() => {
-    if (session.kind !== 'staff') return;
+    void chargerColis();
+  }, [chargerColis]);
+
+  /**
+   * Le barème, depuis le serveur.
+   *
+   * Il ne change presque jamais, et c'est justement pourquoi il ne doit pas
+   * être figé dans l'application : le jour où il change, une copie en dur
+   * afficherait l'ancien prix à tous ceux qui n'ont pas mis à jour.
+   */
+  useEffect(() => {
+    if (session.kind === 'none') return;
 
     let vivant = true;
 
-    parcelsApi
-      .list({ statut: 'awaiting' })
-      .then((liste) => {
-        if (!vivant) return;
-        // `parcelFromApi` pose une tarification neutre : un colis annoncé
-        // n'est pas encore mesuré, et un `pricing` nul traversant jusqu'aux
-        // listes ferait tomber l'écran au lieu d'afficher un tiret.
-        const annonces = liste.map(parcelFromApi);
-
-        setParcels((prev) => {
-          // Fusion par identifiant : un colis déjà connu du store est
-          // remplacé par sa version en base, jamais ajouté deux fois.
-          const connus = new Map(prev.map((p) => [String(p.id), p]));
-          annonces.forEach((p) => connus.set(String(p.id), p));
-
-          return Array.from(connus.values());
+    tariffsApi
+      .current()
+      .then((recu) => {
+        if (!vivant || !recu) return;
+        setTariffs({
+          seaPerCbm: Number(recu.seaPerCbm) || 0,
+          groupagePerCbm: Number(recu.groupagePerCbm) || 0,
+          airPerKg: Number(recu.airPerKg) || 0,
+          handlingFee: Number(recu.handlingFee) || 0,
+          globalDiscountPercent: Number(recu.globalDiscountPercent) || 0,
+          currency: recu.currency || 'XOF',
+          revision: Number(recu.revision) || 0,
+          updatedAt: recu.updatedAt,
+          updatedBy: recu.updatedBy,
         });
       })
       .catch(() => {
-        // Serveur injoignable : le Dashboard garde ce qu'il a. Une liste
-        // amputée vaut mieux qu'un écran en erreur.
+        // Barème injoignable : on garde celui à zéro, qui affiche des
+        // tirets. Mieux qu'un montant faux.
       });
 
     return () => {
       vivant = false;
     };
   }, [session]);
+
+  /** Les réclamations du client connecté. */
+  const chargerReclamations = useCallback(async () => {
+    if (session.kind !== 'client') {
+      setClaims([]);
+      return;
+    }
+
+    setClaimsLoading(true);
+
+    try {
+      setClaims(await claimsApi.mine());
+    } catch {
+      setClaims([]);
+    } finally {
+      setClaimsLoading(false);
+    }
+  }, [session]);
+
+  useEffect(() => {
+    void chargerReclamations();
+  }, [chargerReclamations]);
 
   /* ---------------------------- Lecture ---------------------------- */
 
@@ -687,7 +866,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const getShipment = useCallback((id: string) => shipments.find((s) => s.id === id), [shipments]);
-  const searchShipmentsFn = useCallback((q: string) => searchShipments(q, shipments), [shipments]);
+  /*
+   * La recherche d'expéditions ne ramène plus rien côté client.
+   *
+   * `shipments` est vide (voir plus haut) : le client cherche des colis,
+   * pas des conteneurs, et son colis porte déjà son conteneur. La fonction
+   * reste exposée pour que la page de résultats n'ait pas à savoir cela —
+   * elle affiche la section « expéditions » quand il y en a, et rien
+   * quand il n'y en a pas.
+   */
+  const searchShipmentsFn = useCallback((_q: string) => shipments, [shipments]);
   const parcelsOfShipment = useCallback(
     (shipmentId: string) => parcels.filter((p) => p.shipmentId === shipmentId),
     [parcels],
@@ -710,28 +898,55 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   /* --------------------------- Notifications ----------------------- */
 
-  const pushNotification = useCallback((parcel: Parcel, status: ParcelStatus, date: string) => {
-    setNotifications((prev) => [
-      {
-        id: nextId('n'),
-        parcelId: parcel.id,
-        reference: parcel.reference,
-        status,
-        date,
-        read: false,
-        fromAgent: true,
-      },
-      ...prev,
-    ]);
-  }, []);
+  /**
+   * Les alertes ne sont plus une liste : ce sont les étapes du colis.
+   *
+   * L'ancienne version tenait un tableau à part, alimenté par les gestes
+   * faits DANS l'application. Deux défauts, et le second est le vrai :
+   *
+   *   • une étape posée au comptoir de Foshan n'y figurait jamais, alors
+   *     que c'est exactement celle que le client attend ;
+   *   • la liste démarrait sur des alertes d'exemple, qui parlaient de
+   *     colis qui n'existaient pas.
+   *
+   * Une alerte n'est rien d'autre qu'« il s'est passé quelque chose sur ce
+   * colis ». Cette chose est déjà en base : c'est un événement de cycle de
+   * vie, écrit par qui l'a constaté. On la lit donc plutôt que de la
+   * fabriquer — et le jour où un agent scanne un carton à l'entrepôt, le
+   * client le voit sans qu'aucune notification n'ait eu à être envoyée.
+   *
+   * Ce que le serveur ne sait pas, c'est ce que la personne a DÉJÀ LU :
+   * cela reste local, et c'est le seul état qu'on garde.
+   */
+  const notifications = useMemo<AppNotification[]>(() => {
+    const lues = new Set(readNotifications);
+
+    return myParcels
+      .flatMap((parcel) =>
+        (parcel.events ?? []).map((event) => ({
+          // L'identifiant vient du colis et de l'étape : stable d'un
+          // chargement à l'autre, sinon « déjà lu » ne tiendrait pas une
+          // seconde ouverture de l'application.
+          id: `${parcel.id}:${event.id ?? event.status + event.date}`,
+          parcelId: parcel.id,
+          reference: parcel.reference,
+          status: event.status,
+          date: event.date,
+          read: lues.has(`${parcel.id}:${event.id ?? event.status + event.date}`),
+          fromAgent: Boolean(event.agentName),
+        })),
+      )
+      .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0))
+      .slice(0, 60);
+  }, [myParcels, readNotifications]);
 
   const markNotificationRead = useCallback((id: string) => {
-    setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, read: true } : n)));
+    setReadNotifications((prev) => (prev.includes(id) ? prev : [...prev, id]));
   }, []);
 
   const markAllNotificationsRead = useCallback(() => {
-    setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
-  }, []);
+    setReadNotifications(notifications.map((n) => n.id));
+  }, [notifications]);
 
   const unreadCount = useMemo(() => notifications.filter((n) => !n.read).length, [notifications]);
 
@@ -814,10 +1029,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       };
 
       setParcels((prev) => [parcel, ...prev]);
-      pushNotification(parcel, firstStatus, now);
       return parcel;
     },
-    [agent, customers, parcels, tariffs, pushNotification],
+    [agent, customers, parcels, tariffs],
   );
 
   /* --------------------- Changement de statut ---------------------- */
@@ -879,12 +1093,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         }),
       );
       if (changed) {
-        pushNotification(changed as Parcel, update.status, update.date ?? new Date().toISOString());
         return true;
       }
       return false;
     },
-    [agent, applyStatusTo, inScope, parcels, pushNotification],
+    [agent, applyStatusTo, inScope, parcels],
   );
 
   /* ---------------------- Traitement par lot ----------------------- */
@@ -936,10 +1149,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         });
 
       const date = update.date ?? new Date().toISOString();
-      for (const p of touched) pushNotification(p, update.status, date);
       return result;
     },
-    [agent, applyStatusTo, inScope, parcels, pushNotification],
+    [agent, applyStatusTo, inScope, parcels],
   );
 
   /* --------------------------- Paiement ---------------------------- */
@@ -1017,6 +1229,116 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setParcels((prev) => prev.map((p) => (p.id === parcelId ? { ...p, photos: [...p.photos, ...uris] } : p)));
   }, []);
 
+  /* ------------------- Ce que le client fait lui-même ---------------- */
+
+  /**
+   * Le client déclare un colis qu'il vient de commander.
+   *
+   * Il part au serveur, et non dans le store : c'est un colis réel, que
+   * l'agent verra apparaître dans sa file « À recevoir » à Foshan. La
+   * version précédente le créait en local — il n'existait que sur ce
+   * téléphone-là, et disparaissait à la déconnexion sans que personne ne
+   * l'ait jamais vu.
+   */
+  const declareParcel = useCallback(
+    async (input: { produit: string; quantite: number; prix: number; photos: string[] }) => {
+      try {
+        const cree = await parcelsApi.declare(input);
+        const colis = parcelFromApi(cree);
+
+        setParcels((prev) => [colis, ...prev.filter((p) => p.id !== colis.id)]);
+
+        return { ok: true as const, parcel: colis };
+      } catch (error) {
+        return {
+          ok: false as const,
+          message: error instanceof ApiError ? error.message : 'Déclaration impossible.',
+        };
+      }
+    },
+    [],
+  );
+
+  /**
+   * Le client complète le descriptif de son colis, et y joint des photos.
+   *
+   * Les photos sont déjà téléversées quand on arrive ici : l'écran s'en
+   * charge et ne transmet que des adresses. Le serveur les AJOUTE à celles
+   * de l'agent, qui montrent le carton tel qu'il est arrivé à l'entrepôt —
+   * un client ne les efface pas.
+   */
+  const updateParcelDetails = useCallback(
+    async (
+      parcelId: string,
+      input: { produit?: string; description?: string; quantite?: number; prix?: number; photos?: string[] },
+    ) => {
+      try {
+        const maj = await parcelsApi.updateDetails(parcelId, input);
+        const colis = parcelFromApi(maj);
+
+        setParcels((prev) => prev.map((p) => (p.id === colis.id ? colis : p)));
+
+        return { ok: true as const, parcel: colis };
+      } catch (error) {
+        return {
+          ok: false as const,
+          message: error instanceof ApiError ? error.message : 'Enregistrement impossible.',
+        };
+      }
+    },
+    [],
+  );
+
+  /* --------------------------- Réclamations ------------------------- */
+
+  const createClaim = useCallback(
+    async (input: { sujet: ClaimSubject; message: string; colis?: string; photos?: string[] }) => {
+      try {
+        const creee = await claimsApi.create(input);
+        setClaims((prev) => [creee, ...prev]);
+
+        return { ok: true as const, claim: creee };
+      } catch (error) {
+        return {
+          ok: false as const,
+          message: error instanceof ApiError ? error.message : 'Envoi impossible.',
+        };
+      }
+    },
+    [],
+  );
+
+  const withdrawClaim = useCallback(async (id: string) => {
+    try {
+      const retiree = await claimsApi.withdraw(id);
+      setClaims((prev) => prev.map((c) => (c.id === retiree.id ? retiree : c)));
+
+      return { ok: true as const };
+    } catch (error) {
+      return {
+        ok: false as const,
+        message: error instanceof ApiError ? error.message : 'Retrait impossible.',
+      };
+    }
+  }, []);
+
+  /** Réclamations qui attendent encore une réponse de l'agence. */
+  const openClaimCount = useMemo(
+    () => claims.filter((c) => c.status === 'open' || c.status === 'in_progress').length,
+    [claims],
+  );
+
+  /**
+   * Tout relire depuis le serveur.
+   *
+   * Le geste « tirer pour rafraîchir » des listes : il ne suffit pas de
+   * recharger les colis, parce que la fiche d'une réclamation change
+   * indépendamment d'eux.
+   */
+  const refresh = useCallback(async () => {
+    await Promise.all([chargerColis(), chargerReclamations()]);
+  }, [chargerColis, chargerReclamations]);
+
   const updateTariffs = useCallback(
     (next: Partial<Omit<Tariffs, 'revision' | 'updatedAt' | 'updatedBy'>>) => {
       if (!agentCan(agent, 'tariffs.edit')) return false;
@@ -1088,6 +1410,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setParcelManualTotal,
       addParcelPhotos,
 
+      parcelsLoading,
+      parcelsFailed,
+      refresh,
+      declareParcel,
+      updateParcelDetails,
+
+      claims,
+      claimsLoading,
+      openClaimCount,
+      createClaim,
+      withdrawClaim,
+
       tariffs,
       updateTariffs,
 
@@ -1140,6 +1474,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setParcelDiscount,
       setParcelManualTotal,
       addParcelPhotos,
+      parcelsLoading,
+      parcelsFailed,
+      refresh,
+      declareParcel,
+      updateParcelDetails,
+      claims,
+      claimsLoading,
+      openClaimCount,
+      createClaim,
+      withdrawClaim,
       tariffs,
       updateTariffs,
       customers,

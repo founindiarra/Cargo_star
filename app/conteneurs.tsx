@@ -6,7 +6,7 @@ import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from
 import { NavyHeader } from '@/components/cargo/header';
 import { StatusBadge } from '@/components/cargo/status-badge';
 import { Button, Card, EmptyState, SectionTitle } from '@/components/cargo/ui';
-import { FontSize, Radius, Spacing } from '@/constants/theme';
+import { FontSize, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { useI18n } from '@/i18n';
 import { ApiError, parcelsApi } from '@/lib/api';

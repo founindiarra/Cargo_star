@@ -35,11 +35,11 @@ export function PricingCard({ pricing }: { pricing: Pricing }) {
           pricing.unitRate,
           lang,
         )} ${unitSuffix}`}
-        value={formatCurrency(pricing.baseAmount, lang)}
+        value={formatCurrency(pricing.baseAmount, lang, pricing.currency)}
       />
 
       {pricing.handlingFee > 0 ? (
-        <Line label={t('pricingHandling')} value={formatCurrency(pricing.handlingFee, lang)} />
+        <Line label={t('pricingHandling')} value={formatCurrency(pricing.handlingFee, lang, pricing.currency)} />
       ) : null}
 
       {pricing.discountAmount > 0 ? (
@@ -47,7 +47,7 @@ export function PricingCard({ pricing }: { pricing: Pricing }) {
           label={`${t('pricingDiscount')} ${pricing.discountPercent}%${
             pricing.discountReason ? ` — ${pricing.discountReason}` : ''
           }`}
-          value={`−${formatCurrency(pricing.discountAmount, lang)}`}
+          value={`−${formatCurrency(pricing.discountAmount, lang, pricing.currency)}`}
           color={Palette.red}
         />
       ) : null}
@@ -56,14 +56,14 @@ export function PricingCard({ pricing }: { pricing: Pricing }) {
         <>
           <Line
             label={t('pricingComputed')}
-            value={formatCurrency(pricing.computedTotal, lang)}
+            value={formatCurrency(pricing.computedTotal, lang, pricing.currency)}
             muted
           />
           <Line
             label={`${t('pricingManual')}${pricing.manualReason ? ` — ${pricing.manualReason}` : ''}${
               pricing.manualBy ? ` (${pricing.manualBy})` : ''
             }`}
-            value={formatCurrency(pricing.manualTotal, lang)}
+            value={formatCurrency(pricing.manualTotal, lang, pricing.currency)}
           />
         </>
       ) : null}
@@ -71,7 +71,7 @@ export function PricingCard({ pricing }: { pricing: Pricing }) {
       <View style={[styles.totalRow, { borderTopColor: c.borderStrong }]}>
         <Text style={[styles.totalLabel, { color: c.text }]}>{t('pricingTotal')}</Text>
         <Text style={[styles.totalValue, { color: c.accent }]}>
-          {formatCurrency(pricing.total, lang)}
+          {formatCurrency(pricing.total, lang, pricing.currency)}
         </Text>
       </View>
 

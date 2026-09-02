@@ -54,7 +54,14 @@ export default function RootLayout() {
               <Stack.Screen name="(auth)" />
               <Stack.Screen name="(tabs)" />
               <Stack.Screen name="results" />
+              {/* Suivi par téléphone, sans compte — accessible depuis l’accueil */}
+              <Stack.Screen name="mes-colis" />
               <Stack.Screen name="parcel/[id]" />
+              {/* Le client complète le descriptif de son colis */}
+              <Stack.Screen name="parcel/completer" />
+              {/* Réclamations : la file du client et le dépôt */}
+              <Stack.Screen name="reclamations/index" />
+              <Stack.Screen name="reclamations/nouvelle" />
               <Stack.Screen name="shipment/[id]" />
               <Stack.Screen name="agencies/index" />
               <Stack.Screen name="agencies/[id]" />

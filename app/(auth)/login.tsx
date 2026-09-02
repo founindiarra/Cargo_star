@@ -162,13 +162,14 @@ export default function LoginScreen() {
             </Pressable>
           </View>
 
+          {/* Sans compte : la recherche par téléphone, et non un espace vide */}
           <Button
             label={t('guestMode')}
             variant="ghost"
-            icon="person-outline"
+            icon="search-outline"
             onPress={() => {
               continueAsGuest();
-              router.replace('/(tabs)');
+              router.push('/mes-colis');
             }}
           />
         </ScrollView>

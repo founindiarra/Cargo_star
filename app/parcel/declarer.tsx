@@ -18,6 +18,7 @@ import { FontSize, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { useI18n } from '@/i18n';
 import { ApiError, parcelsApi } from '@/lib/api';
+import { uploadPhotos } from '@/lib/photos';
 import { useApp } from '@/store/app-store';
 
 /**
@@ -36,7 +37,7 @@ export default function DeclareParcelScreen() {
   const c = useTheme();
   const router = useRouter();
   const { t } = useI18n();
-  const { session } = useApp();
+  const { session, refresh } = useApp();
 
   const [product, setProduct] = useState('');
   const [quantity, setQuantity] = useState('1');
@@ -46,7 +47,7 @@ export default function DeclareParcelScreen() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
-  const [done, setDone] = useState<{ reference: string } | null>(null);
+  const [done, setDone] = useState<{ reference: string; photosFailed: number } | null>(null);
 
   const quantityValue = Number.parseInt(quantity, 10);
   const priceValue = Number.parseFloat(price.replace(',', '.'));
@@ -89,14 +90,32 @@ export default function DeclareParcelScreen() {
     setLoading(true);
 
     try {
+      /*
+       * Les photos partent d'abord sur le serveur.
+       *
+       * `PhotoPicker` rend des adresses locales — `file:///…` — qui ne
+       * désignent un fichier que sur ce téléphone. Elles étaient envoyées
+       * telles quelles : la déclaration semblait porter une photo, et
+       * l'agent de Foshan ouvrait un lien mort. On téléverse donc, et on
+       * n'envoie que les adresses publiques.
+       */
+      const depot = await uploadPhotos(photos);
+
       const colis = await parcelsApi.declare({
         produit: product.trim(),
         quantite: quantityValue,
         prix: priceValue,
-        photos,
+        photos: depot.urls,
       });
 
-      setDone({ reference: String((colis as { reference?: string }).reference ?? '') });
+      // Le colis existe en base : la liste du client doit le montrer sans
+      // attendre une réouverture de l'application.
+      void refresh();
+
+      setDone({
+        reference: String((colis as { reference?: string }).reference ?? ''),
+        photosFailed: depot.failed,
+      });
     } catch (e) {
       if (e instanceof ApiError) {
         setFieldErrors(e.errors ?? {});
@@ -125,6 +144,14 @@ export default function DeclareParcelScreen() {
               {done.reference}
             </Text>
             <Text style={[styles.hint, { color: c.textMuted }]}>{t('declareDoneHint')}</Text>
+
+            {/* Une photo qui n'est pas passée doit se dire : le client la
+                croirait jointe, et l'agent ne la verrait jamais. */}
+            {done.photosFailed > 0 ? (
+              <Text style={[styles.hint, { color: c.accent, marginTop: Spacing.sm }]}>
+                {t('photosFailed', { count: done.photosFailed })}
+              </Text>
+            ) : null}
 
             <Button
               label={t('seeParcel')}

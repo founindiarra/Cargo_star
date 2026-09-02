@@ -12,7 +12,7 @@ import {
   type ViewStyle,
 } from 'react-native';
 
-import { FontSize, Palette, Radius, Shadow, Spacing } from '@/constants/theme';
+import { FontSize, Radius, Shadow, Spacing } from '@/constants/theme';
 import { COUNTRIES, PINNED_COUNTRIES, countryByCode, searchCountries, type Country } from '@/data/countries';
 import { useTheme } from '@/hooks/use-theme';
 import { useI18n } from '@/i18n';

@@ -78,7 +78,7 @@ export const DEFAULT_TARIFFS: Tariffs = {
   airPerKg: 12.5,
   handlingFee: 15,
   globalDiscountPercent: 0,
-  currency: 'USD',
+  currency: 'XOF',
   revision: 1,
   updatedAt: '2026-01-05T09:00:00Z',
   updatedBy: 'Direction CARGO STAR',
