@@ -106,7 +106,7 @@ export default function NewClaimScreen() {
               label={t('claimsTitle')}
               variant="primary"
               icon="chatbubble-ellipses-outline"
-              onPress={() => router.replace('/reclamations/index')}
+              onPress={() => router.replace('/reclamations')}
               style={{ marginTop: Spacing.lg }}
             />
           </Card>

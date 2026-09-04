@@ -153,7 +153,7 @@ export default function AccountScreen() {
             label={t('claimsTitle')}
             badge={openClaimCount > 0 ? String(openClaimCount) : undefined}
             chevron
-            onPress={() => router.push('/reclamations/index')}
+            onPress={() => router.push('/reclamations')}
           />
           <Row
             icon="business-outline"
