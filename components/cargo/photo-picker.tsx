@@ -4,7 +4,7 @@ import React, { useCallback } from 'react';
 import { Alert, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { FontSize, Palette, Radius, Spacing } from '@/constants/theme';
-import { ensureCameraAccess, ensureLibraryAccess } from '@/hooks/use-camera-permission';
+import { ensureCameraAccess } from '@/hooks/use-camera-permission';
 import { useTheme } from '@/hooks/use-theme';
 import { useI18n } from '@/i18n';
 
@@ -43,9 +43,11 @@ export function PhotoPicker({
           return;
         }
 
-        if (!(await ensureLibraryAccess(t))) return;
-
+        // Android Photo Picker / sélecteur système : aucun accès global à la
+        // photothèque n'est demandé. L'utilisateur choisit uniquement les
+        // fichiers auxquels CARGO STAR peut accéder.
         const result = await ImagePicker.launchImageLibraryAsync({
+          mediaTypes: ['images'],
           quality: 0.6,
           allowsMultipleSelection: true,
           selectionLimit: Math.max(1, max - photos.length),

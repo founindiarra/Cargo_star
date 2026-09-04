@@ -148,21 +148,3 @@ export async function ensureCameraAccess(t: Translate): Promise<boolean> {
   return false;
 }
 
-/** Même logique pour la galerie : c'est une autorisation distincte. */
-export async function ensureLibraryAccess(t: Translate): Promise<boolean> {
-  const actuel = await ImagePicker.getMediaLibraryPermissionsAsync();
-  if (actuel.granted) return true;
-
-  const suivant = actuel.canAskAgain
-    ? await ImagePicker.requestMediaLibraryPermissionsAsync()
-    : actuel;
-  if (suivant.granted) return true;
-
-  if (!suivant.canAskAgain) {
-    promptSettings(t);
-  } else {
-    Alert.alert(t('libraryPermission'), t('libraryPermissionSub'));
-  }
-
-  return false;
-}
